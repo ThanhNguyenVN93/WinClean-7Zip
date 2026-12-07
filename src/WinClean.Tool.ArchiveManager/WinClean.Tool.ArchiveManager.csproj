@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>ArchiveManager</AssemblyName>
+    <ApplicationIcon>..\..\icons\ArchiveManager.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WinClean.Core\WinClean.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x86'">
+    <EmbeddedResource Include="Engine\x86\7z.exe" LogicalName="WinClean.Tool.ArchiveManager.Engine.7z.exe" />
+    <EmbeddedResource Include="Engine\x86\7z.dll" LogicalName="WinClean.Tool.ArchiveManager.Engine.7z.dll" />
+    <EmbeddedResource Include="Engine\License.txt" LogicalName="WinClean.Tool.ArchiveManager.Engine.License.txt" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' != 'win-x86'">
+    <EmbeddedResource Include="Engine\7z.exe" LogicalName="WinClean.Tool.ArchiveManager.Engine.7z.exe" />
+    <EmbeddedResource Include="Engine\7z.dll" LogicalName="WinClean.Tool.ArchiveManager.Engine.7z.dll" />
+    <EmbeddedResource Include="Engine\License.txt" LogicalName="WinClean.Tool.ArchiveManager.Engine.License.txt" />
+  </ItemGroup>
+</Project>
