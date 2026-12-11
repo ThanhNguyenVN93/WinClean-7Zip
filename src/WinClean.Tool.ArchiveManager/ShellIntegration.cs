@@ -163,65 +163,56 @@ public static class ShellIntegration
 
     public static void RegisterContextMenu(string exePath)
     {
-        // Cascading menu on any file (*) and folder (Directory)
-        foreach (var root in new[] { @"Software\Classes\*\shell\WinClean7z", @"Software\Classes\Directory\shell\WinClean7z" })
+        // Clean up any legacy split menu keys
+        UnregisterContextMenu();
+
+        var archiveAppliesTo = string.Join(" OR ", SupportedExtensions.Select(e => $"System.FileExtension:={e}"));
+
+        // Unified menu for files (*)
+        using (var menuKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\*\shell\WinClean7z"))
         {
-            using var menuKey = Registry.CurrentUser.CreateSubKey(root);
             menuKey.SetValue("MUIVerb", "WinClean 7-Zip");
             menuKey.SetValue("Icon", $"\"{exePath}\",0");
             menuKey.SetValue("SubCommands", "");
 
-            using (var c1 = menuKey.CreateSubKey(@"shell\01_Compress7z"))
-            {
-                c1.SetValue("", "Nén thành .7z");
-                c1.SetValue("Icon", $"\"{exePath}\",0");
-                using var cmd = c1.CreateSubKey("command");
-                cmd.SetValue("", $"\"{exePath}\" --compress-7z \"%1\"");
-            }
-            using (var c2 = menuKey.CreateSubKey(@"shell\02_CompressZip"))
-            {
-                c2.SetValue("", "Nén thành .zip");
-                c2.SetValue("Icon", $"\"{exePath}\",0");
-                using var cmd = c2.CreateSubKey("command");
-                cmd.SetValue("", $"\"{exePath}\" --compress-zip \"%1\"");
-            }
-            using (var c3 = menuKey.CreateSubKey(@"shell\03_Open"))
-            {
-                c3.SetValue("", "Mở bằng WinClean 7-Zip");
-                c3.SetValue("Icon", $"\"{exePath}\",0");
-                using var cmd = c3.CreateSubKey("command");
-                cmd.SetValue("", $"\"{exePath}\" \"%1\"");
-            }
+            AddSubMenu(menuKey, "01_ExtractHere", "Giải nén tại đây (Extract Here)", $"\"{exePath}\" --extract-here \"%1\"", exePath, archiveAppliesTo);
+            AddSubMenu(menuKey, "02_ExtractSub", "Giải nén vào thư mục con", $"\"{exePath}\" --extract-sub \"%1\"", exePath, archiveAppliesTo);
+            AddSubMenu(menuKey, "03_ExtractTo", "Giải nén tới...", $"\"{exePath}\" --extract-to \"%1\"", exePath, archiveAppliesTo);
+            AddSubMenu(menuKey, "04_Test", "Kiểm tra toàn vẹn (Test Archive)", $"\"{exePath}\" --test \"%1\"", exePath, archiveAppliesTo);
+            AddSubMenu(menuKey, "05_Open", "Mở bằng WinClean 7-Zip", $"\"{exePath}\" \"%1\"", exePath, archiveAppliesTo);
+            AddSubMenu(menuKey, "06_Compress7z", "Nén thành .7z", $"\"{exePath}\" --compress-7z \"%1\"", exePath);
+            AddSubMenu(menuKey, "07_CompressZip", "Nén thành .zip", $"\"{exePath}\" --compress-zip \"%1\"", exePath);
+            AddSubMenu(menuKey, "08_AddArchive", "Thêm vào Archive (Tùy chọn)...", $"\"{exePath}\" --compress-ui \"%1\"", exePath);
         }
 
-        // Archive-specific quick actions
-        foreach (var ext in SupportedExtensions)
+        // Menu for folders (Directory)
+        using (var dirMenu = Registry.CurrentUser.CreateSubKey(@"Software\Classes\Directory\shell\WinClean7z"))
         {
-            var baseKey = $@"Software\Classes\SystemFileAssociations\{ext}\shell\WinClean7zArchive";
-            using var menuKey = Registry.CurrentUser.CreateSubKey(baseKey);
-            menuKey.SetValue("MUIVerb", "WinClean 7-Zip (Giải nén / Test)");
-            menuKey.SetValue("Icon", $"\"{exePath}\",0");
-            menuKey.SetValue("SubCommands", "");
+            dirMenu.SetValue("MUIVerb", "WinClean 7-Zip");
+            dirMenu.SetValue("Icon", $"\"{exePath}\",0");
+            dirMenu.SetValue("SubCommands", "");
 
-            using (var e1 = menuKey.CreateSubKey(@"shell\01_ExtractHere"))
-            {
-                e1.SetValue("", "Giải nén tại đây (Extract Here)");
-                using var cmd = e1.CreateSubKey("command");
-                cmd.SetValue("", $"\"{exePath}\" --extract-here \"%1\"");
-            }
-            using (var e2 = menuKey.CreateSubKey(@"shell\02_ExtractSub"))
-            {
-                e2.SetValue("", "Giải nén vào thư mục con");
-                using var cmd = e2.CreateSubKey("command");
-                cmd.SetValue("", $"\"{exePath}\" --extract-sub \"%1\"");
-            }
-            using (var e3 = menuKey.CreateSubKey(@"shell\03_Test"))
-            {
-                e3.SetValue("", "Kiểm tra toàn vẹn (Test Archive)");
-                using var cmd = e3.CreateSubKey("command");
-                cmd.SetValue("", $"\"{exePath}\" --test \"%1\"");
-            }
+            AddSubMenu(dirMenu, "01_Compress7z", "Nén thành .7z", $"\"{exePath}\" --compress-7z \"%1\"", exePath);
+            AddSubMenu(dirMenu, "02_CompressZip", "Nén thành .zip", $"\"{exePath}\" --compress-zip \"%1\"", exePath);
+            AddSubMenu(dirMenu, "03_AddArchive", "Thêm vào Archive (Tùy chọn)...", $"\"{exePath}\" --compress-ui \"%1\"", exePath);
         }
+    }
+
+    private static void AddSubMenu(
+        RegistryKey parentMenu,
+        string keyName,
+        string label,
+        string command,
+        string exePath,
+        string? appliesTo = null)
+    {
+        using var sub = parentMenu.CreateSubKey($@"shell\{keyName}");
+        sub.SetValue("", label);
+        sub.SetValue("Icon", $"\"{exePath}\",0");
+        if (!string.IsNullOrEmpty(appliesTo))
+            sub.SetValue("AppliesTo", appliesTo);
+        using var cmd = sub.CreateSubKey("command");
+        cmd.SetValue("", command);
     }
 
     public static void UnregisterContextMenu()

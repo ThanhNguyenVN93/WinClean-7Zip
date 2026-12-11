@@ -34,10 +34,15 @@ internal static class Program
 
                 case "--extract-here":
                 case "--extract-sub":
+                case "--extract-to":
                 case "--test":
                 case "--compress-7z":
                 case "--compress-zip":
                     QuickProgressForm.RunCliAction(mode, args.Skip(1).ToArray());
+                    return;
+
+                case "--compress-ui":
+                    Application.Run(new ArchiveManagerForm(args.Length > 1 ? args[1] : null));
                     return;
             }
         }

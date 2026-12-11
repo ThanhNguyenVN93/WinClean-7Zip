@@ -135,6 +135,11 @@ public sealed class ArchiveManagerForm : Form
             BackColor = BorderSubtle
         };
 
+        var updateBtn = MakeButton("⟳ Cập nhật", BtnNeutral, 108, 30);
+        updateBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        updateBtn.Location = new Point(headerWrap.Width - 322, 16);
+        updateBtn.Click += async (_, _) => await CheckForUpdatesAsync(silent: false);
+
         var setupBtn = MakeButton("⚙ Cài đặt / Menu chuột phải", BtnNeutral, 188, 30);
         setupBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         setupBtn.Location = new Point(headerWrap.Width - 206, 16);
@@ -144,6 +149,7 @@ public sealed class ArchiveManagerForm : Form
             dlg.ShowDialog(this);
         };
 
+        headerWrap.Controls.Add(updateBtn);
         headerWrap.Controls.Add(setupBtn);
         headerWrap.Controls.Add(titleLbl);
         headerWrap.Controls.Add(subLbl);
@@ -363,6 +369,8 @@ public sealed class ArchiveManagerForm : Form
 
         if (!string.IsNullOrWhiteSpace(initialPath) && (File.Exists(initialPath) || Directory.Exists(initialPath)))
             Shown += async (_, _) => await HandleDroppedFilesAsync([initialPath]);
+
+        Shown += async (_, _) => await CheckForUpdatesAsync(silent: true);
     }
 
     private void AddTab(FlowLayoutPanel tabBar, string title, Panel page, int index)
@@ -1085,6 +1093,51 @@ public sealed class ArchiveManagerForm : Form
 
         _hashCompareResult.ForeColor = Red;
         _hashCompareResult.Text = "✗ Không khớp với bất kỳ tệp nào trong bảng.";
+    }
+
+    private async Task CheckForUpdatesAsync(bool silent)
+    {
+        try
+        {
+            if (!silent) _statusLabel.Text = "Đang kiểm tra bản cập nhật mới từ GitHub...";
+            var update = await AutoUpdater.CheckForUpdateAsync();
+            if (update is null)
+            {
+                if (!silent)
+                {
+                    _statusLabel.Text = $"Bạn đang dùng phiên bản mới nhất (v{AutoUpdater.CurrentVersion.ToString(3)}).";
+                    MessageBox.Show($"Bạn đang sử dụng phiên bản mới nhất (v{AutoUpdater.CurrentVersion.ToString(3)}).",
+                        "Cập nhật WinClean 7-Zip", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                return;
+            }
+
+            if (MessageBox.Show(
+                $"Đã có phiên bản mới: {update.TagName} (hiện tại: v{AutoUpdater.CurrentVersion.ToString(3)}).\n\nTải về và tự động cập nhật ngay bây giờ?",
+                "Cập nhật WinClean 7-Zip",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information) == DialogResult.Yes)
+            {
+                SetBusy(true, $"Đang tải bản cập nhật {update.TagName}...");
+                _cts = new CancellationTokenSource();
+                await AutoUpdater.DownloadAndApplyUpdateAsync(
+                    update,
+                    (pct, msg) => BeginInvoke(() => SetProgress(pct, msg)),
+                    _cts.Token);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!silent)
+            {
+                _statusLabel.Text = "Không thể kiểm tra cập nhật.";
+                MessageBox.Show("Lỗi kiểm tra cập nhật:\n" + ex.Message, "WinClean 7-Zip", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+        finally
+        {
+            if (_isBusy) SetBusy(false);
+        }
     }
 
     private async Task RunBenchmarkAsync()
