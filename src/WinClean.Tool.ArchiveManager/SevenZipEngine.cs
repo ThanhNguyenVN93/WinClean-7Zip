@@ -57,6 +57,7 @@ public static class SevenZipEngine
 
             ExtractResourceIfNeeded("WinClean.Tool.ArchiveManager.Engine.7z.exe", Path.Combine(dir, "7z.exe"));
             ExtractResourceIfNeeded("WinClean.Tool.ArchiveManager.Engine.7z.dll", Path.Combine(dir, "7z.dll"));
+            ExtractResourceIfNeeded("WinClean.Tool.ArchiveManager.Engine.7z.sfx", Path.Combine(dir, "7z.sfx"));
             ExtractResourceIfNeeded("WinClean.Tool.ArchiveManager.Engine.License.txt", Path.Combine(dir, "License.txt"));
 
             _engineExePath = Path.Combine(dir, "7z.exe");
@@ -106,7 +107,9 @@ public static class SevenZipEngine
         IEnumerable<string> arguments,
         Action<int, string>? onProgress = null,
         Action<string>? onOutputLine = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? workingDirectory = null,
+        bool lowPriority = false)
     {
         var exe = EnsureEngineExtracted();
         var psi = new ProcessStartInfo
@@ -118,7 +121,8 @@ public static class SevenZipEngine
             UseShellExecute = false,
             CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = string.IsNullOrWhiteSpace(workingDirectory) ? "" : workingDirectory
         };
 
         foreach (var arg in arguments)
@@ -130,6 +134,11 @@ public static class SevenZipEngine
 
         if (!proc.Start())
             throw new InvalidOperationException("Failed to start 7z.exe process.");
+
+        if (lowPriority)
+        {
+            try { proc.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+        }
 
         // Close stdin immediately so 7z never hangs waiting for interactive input.
         proc.StandardInput.Close();
@@ -223,10 +232,23 @@ public static class SevenZipEngine
         args.Add(archivePath);
 
         var res = await RunAsync(args, cancellationToken: cancellationToken);
-        if (!res.Success && string.IsNullOrWhiteSpace(res.Output))
+        var combined = res.Error + "\n" + res.Output;
+        if (!res.Success)
+        {
+            if (combined.Contains("Wrong password", StringComparison.OrdinalIgnoreCase) ||
+                combined.Contains("encrypted archive", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UnauthorizedAccessException("Mật khẩu không đúng hoặc Archive được mã hóa tên tệp.");
+            }
+            if (string.IsNullOrWhiteSpace(res.Output))
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(res.Error) ? $"7z exited with code {res.ExitCode}" : res.Error);
+        }
+
+        var info = ParseSltOutput(res.Output);
+        if (!res.Success && info.Entries.Count == 0)
             throw new InvalidOperationException(string.IsNullOrWhiteSpace(res.Error) ? $"7z exited with code {res.ExitCode}" : res.Error);
 
-        return ParseSltOutput(res.Output);
+        return info;
     }
 
     private static ArchiveInfo ParseSltOutput(string output)
@@ -300,6 +322,147 @@ public static class SevenZipEngine
         if (inEntries) FlushEntry();
 
         return new ArchiveInfo(type, physSize, headersSize, method, solid, blocks, entries);
+    }
+
+    public static async Task<string?> ExtractSingleEntryToTempAsync(
+        string archivePath,
+        string entryPath,
+        string tempRootDir,
+        string? password = null,
+        CancellationToken cancellationToken = default)
+    {
+        Directory.CreateDirectory(tempRootDir);
+
+        var args = new List<string> { "x", "-aoa", "-sccUTF-8", "-y", $"-o{tempRootDir}" };
+        if (!string.IsNullOrEmpty(password))
+            args.Add($"-p{password}");
+        else
+            args.Add("-p");
+        args.Add(archivePath);
+        args.Add(entryPath);
+
+        var res = await RunAsync(args, cancellationToken: cancellationToken);
+        if (!res.Success)
+        {
+            var errText = (res.Error + "\n" + res.Output).Trim();
+            if (errText.Contains("Wrong password", StringComparison.OrdinalIgnoreCase) ||
+                errText.Contains("encrypted", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UnauthorizedAccessException("Mật khẩu không đúng.");
+            }
+            throw new InvalidOperationException(
+                string.IsNullOrWhiteSpace(res.Error)
+                    ? $"7z exited with code {res.ExitCode}"
+                    : res.Error.Trim());
+        }
+
+        var normalized = entryPath
+            .Replace('/', Path.DirectorySeparatorChar)
+            .TrimStart(Path.DirectorySeparatorChar);
+        var expectedPath = Path.Combine(tempRootDir, normalized);
+        if (File.Exists(expectedPath))
+            return expectedPath;
+
+        var fileName = Path.GetFileName(normalized);
+        if (!string.IsNullOrEmpty(fileName) && Directory.Exists(tempRootDir))
+        {
+            var match = Directory.EnumerateFiles(tempRootDir, fileName, SearchOption.AllDirectories)
+                .FirstOrDefault();
+            if (match is not null)
+                return match;
+        }
+
+        return null;
+    }
+
+    public static async Task<CommandResult> UpdateEntryFromTempAsync(
+        string archivePath,
+        string entryRelativePath,
+        string tempRootDir,
+        string? password = null,
+        CancellationToken cancellationToken = default)
+    {
+        var rel = entryRelativePath.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+        var args = new List<string> { "u", "-sccUTF-8", "-y" };
+        if (!string.IsNullOrEmpty(password))
+            args.Add($"-p{password}");
+        args.Add(archivePath);
+        args.Add(rel);
+
+        return await RunAsync(args, cancellationToken: cancellationToken, workingDirectory: tempRootDir);
+    }
+
+    public static async Task<CommandResult> RenameEntryAsync(
+        string archivePath,
+        string oldEntryPath,
+        string newEntryPath,
+        string? password = null,
+        CancellationToken cancellationToken = default)
+    {
+        var args = new List<string> { "rn", "-sccUTF-8", "-y" };
+        if (!string.IsNullOrEmpty(password))
+            args.Add($"-p{password}");
+        args.Add(archivePath);
+        args.Add(oldEntryPath);
+        args.Add(newEntryPath);
+
+        return await RunAsync(args, cancellationToken: cancellationToken);
+    }
+
+    public static string ComputeSmartExtractTarget(ArchiveInfo info, string archivePath, string baseParentDir)
+    {
+        var topLevels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool hasTopFolder = false;
+        foreach (var e in info.Entries)
+        {
+            var norm = e.Path.Replace('/', '\\').Trim('\\');
+            if (string.IsNullOrEmpty(norm)) continue;
+            int slash = norm.IndexOf('\\');
+            if (slash >= 0)
+            {
+                topLevels.Add(norm[..slash]);
+                hasTopFolder = true;
+            }
+            else
+            {
+                topLevels.Add(norm);
+                if (e.IsFolder) hasTopFolder = true;
+            }
+            if (topLevels.Count > 1) break;
+        }
+
+        if (topLevels.Count == 1 && hasTopFolder)
+            return baseParentDir;
+
+        var name = Path.GetFileNameWithoutExtension(archivePath);
+        if (string.IsNullOrWhiteSpace(name)) name = "Extracted";
+        return Path.Combine(baseParentDir, name);
+    }
+
+    public static async Task<CommandResult> CreateFolderInArchiveAsync(
+        string archivePath,
+        string folderRelativePath,
+        string? password = null,
+        CancellationToken cancellationToken = default)
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "WinClean7zMkdir_" + Guid.NewGuid().ToString("N")[..6]);
+        var rel = folderRelativePath.Replace('/', '\\').Trim('\\');
+        var fullFolder = Path.Combine(tempRoot, rel);
+        Directory.CreateDirectory(fullFolder);
+        try
+        {
+            var topSegment = rel.Split('\\', StringSplitOptions.RemoveEmptyEntries)[0];
+            var args = new List<string> { "a", "-sccUTF-8", "-y" };
+            if (!string.IsNullOrEmpty(password))
+                args.Add($"-p{password}");
+            args.Add(archivePath);
+            args.Add(topSegment);
+            return await RunAsync(args, cancellationToken: cancellationToken, workingDirectory: tempRoot);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
     }
 
     public static async Task<List<FileHashResult>> ComputeHashesAsync(

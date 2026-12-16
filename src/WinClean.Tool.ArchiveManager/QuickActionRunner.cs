@@ -224,6 +224,24 @@ public sealed class QuickProgressForm : Form
                 supportsPassword = true;
                 break;
 
+            case "--extract-smart":
+                var smartParent = Path.GetDirectoryName(targets[0]) ?? Environment.CurrentDirectory;
+                string smartOut;
+                try
+                {
+                    var info = SevenZipEngine.ListArchiveAsync(targets[0]).GetAwaiter().GetResult();
+                    smartOut = SevenZipEngine.ComputeSmartExtractTarget(info, targets[0], smartParent);
+                }
+                catch
+                {
+                    smartOut = Path.Combine(smartParent, Path.GetFileNameWithoutExtension(targets[0]));
+                }
+                Directory.CreateDirectory(smartOut);
+                title = $"Giải nén thông minh: {Path.GetFileName(targets[0])}";
+                baseArgs = ["x", "-aoa", "-bsp1", "-sccUTF-8", "-y", $"-o{smartOut}"];
+                supportsPassword = true;
+                break;
+
             case "--extract-to":
                 using (var dlg = new FolderBrowserDialog
                 {

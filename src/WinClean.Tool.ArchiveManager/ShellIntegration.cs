@@ -177,6 +177,7 @@ public static class ShellIntegration
 
             AddSubMenu(menuKey, "01_ExtractHere", "Giải nén tại đây (Extract Here)", $"\"{exePath}\" --extract-here \"%1\"", exePath, archiveAppliesTo);
             AddSubMenu(menuKey, "02_ExtractSub", "Giải nén vào thư mục con", $"\"{exePath}\" --extract-sub \"%1\"", exePath, archiveAppliesTo);
+            AddSubMenu(menuKey, "02b_ExtractSmart", "Giải nén thông minh (Smart Extract)", $"\"{exePath}\" --extract-smart \"%1\"", exePath, archiveAppliesTo);
             AddSubMenu(menuKey, "03_ExtractTo", "Giải nén tới...", $"\"{exePath}\" --extract-to \"%1\"", exePath, archiveAppliesTo);
             AddSubMenu(menuKey, "04_Test", "Kiểm tra toàn vẹn (Test Archive)", $"\"{exePath}\" --test \"%1\"", exePath, archiveAppliesTo);
             AddSubMenu(menuKey, "05_Open", "Mở bằng WinClean 7-Zip", $"\"{exePath}\" \"%1\"", exePath, archiveAppliesTo);
