@@ -34,6 +34,7 @@ internal static class Program
 
                 case "--extract-here":
                 case "--extract-sub":
+                case "--extract-smart":
                 case "--extract-to":
                 case "--test":
                 case "--compress-7z":
